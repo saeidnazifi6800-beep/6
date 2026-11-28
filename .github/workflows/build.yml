@@ -21,25 +21,62 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Extract ZIP
+      - name: Extract Project ZIP
         run: |
-          unzip -o SmsGuard_3.1_source.zip -d source
+          ZIP=$(find . -type f -name "SmsGuard_3.1_source.zip" | head -n 1)
 
-      - name: Build APK
-        run: |
-          GRADLEW=$(find source -name gradlew -type f | head -n 1)
-
-          if [ -z "$GRADLEW" ]; then
-            echo "ERROR: gradlew not found in ZIP"
+          if [ -z "$ZIP" ]; then
+            echo "ZIP FILE NOT FOUND"
             exit 1
           fi
 
-          cd "$(dirname "$GRADLEW")"
-          chmod +x gradlew
-          ./gradlew clean assembleDebug
+          mkdir -p source
+          unzip -o "$ZIP" -d source
+
+      - name: Find Gradle Project
+        run: |
+          echo "ZIP CONTENTS:"
+          find source -maxdepth 5 -type f | head -200
+
+          echo "Searching for Gradle files..."
+
+          find source -type f \( \
+            -name "gradlew" -o \
+            -name "build.gradle" -o \
+            -name "build.gradle.kts" -o \
+            -name "settings.gradle" -o \
+            -name "settings.gradle.kts" \
+          \)
+
+      - name: Build APK
+        run: |
+          GRADLEW=$(find source -type f -name gradlew | head -n 1)
+
+          if [ -n "$GRADLEW" ]; then
+            PROJECT_DIR=$(dirname "$GRADLEW")
+            cd "$PROJECT_DIR"
+            chmod +x gradlew
+            ./gradlew clean assembleDebug
+          else
+            BUILD_FILE=$(find source -type f \( \
+              -name build.gradle -o \
+              -name build.gradle.kts \
+            \) | grep '/app/' | head -n 1)
+
+            if [ -z "$BUILD_FILE" ]; then
+              echo "No Android Gradle project found in ZIP."
+              exit 1
+            fi
+
+            PROJECT_DIR=$(dirname "$(dirname "$BUILD_FILE")")
+            cd "$PROJECT_DIR"
+
+            gradle clean assembleDebug
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: SmsGuard-3.1-APK
           path: source/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
